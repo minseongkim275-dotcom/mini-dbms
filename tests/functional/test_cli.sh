@@ -40,6 +40,13 @@ echo "$out" | grep -q "| 7        |"; check "reads statements from stdin" $?
 out=$("$BIN" -d "$TMP/data" -t -e "SELECT * FROM users WHERE id = 2" 2>&1)
 echo "$out" | grep -q "INDEX SCAN"; check "-t shows the index plan" $?
 
+# 4b. Interactive prompt: a quote inside a -- comment must not hold back later statements.
+out=$(printf "SELECT COUNT(*) FROM users; -- don't\n.exit\n" |
+    timeout 5 script -qec "$BIN -d $TMP/data" /dev/null 2>&1)
+status=$?
+! echo "$out" | grep -q "unexpected character" && [ "$status" -eq 0 ]
+check "REPL ignores quotes in -- comments" $?
+
 # 5. Bad invocations.
 "$BIN" -d "$TMP/no-such-dir" -e "SELECT * FROM users" >"$TMP/o.txt" 2>&1
 [ $? -eq 1 ] && grep -q "does not exist" "$TMP/o.txt"; check "missing data directory is reported" $?

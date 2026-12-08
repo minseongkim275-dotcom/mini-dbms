@@ -74,11 +74,15 @@ static char *read_all(FILE *f) {
 }
 
 /* True when the text typed so far ends a statement: its last non-blank
-   character is ';' and it is not inside a string literal. */
+   character outside -- comments is ';' and it is not inside a string literal. */
 static bool statement_complete(const char *s) {
     bool in_string = false;
     char last = '\0';
     for (; *s; s++) {
+        if (!in_string && s[0] == '-' && s[1] == '-') {
+            while (s[1] && s[1] != '\n') s++; /* stop on the last comment character */
+            continue;
+        }
         if (*s == '\'') in_string = !in_string;
         if (*s != ' ' && *s != '\t' && *s != '\n' && *s != '\r') last = *s;
     }
