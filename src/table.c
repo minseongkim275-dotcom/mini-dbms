@@ -13,11 +13,26 @@
 /* Data file layout: a 16-byte header followed by fixed-length records.
      bytes 0-3   magic "MDB1"
      bytes 4-7   record size (uint32, host byte order)
-     bytes 8-15  reserved (zero)
+     bytes 8-15  schema fingerprint (uint64; zero in files made before it existed)
    Integers are stored in host byte order, so a data file is not portable
    between little- and big-endian machines. */
 #define HEADER_SIZE 16
 static const char MAGIC[4] = {'M', 'D', 'B', '1'};
+
+/* FNV-1a over every column's name, type and length. Catches schema edits that
+   keep the record size, such as reordering or renaming columns. Never zero. */
+static uint64_t schema_fingerprint(const Schema *s) {
+    uint64_t h = 1469598103934665603ULL;
+    for (int i = 0; i < s->ncols; i++) {
+        const Column *c = &s->cols[i];
+        int meta[2] = {(int)c->type, c->size};
+        const uint8_t *parts[2] = {(const uint8_t *)c->name, (const uint8_t *)meta};
+        size_t lens[2] = {strlen(c->name) + 1, sizeof meta};
+        for (int p = 0; p < 2; p++)
+            for (size_t k = 0; k < lens[p]; k++) h = (h ^ parts[p][k]) * 1099511628211ULL;
+    }
+    return h ? h : 1;
+}
 
 #define SCAN_BUF_BYTES (256 * 1024)
 #define PATH_BUF 4096
@@ -224,9 +239,11 @@ Table *table_open(const char *dir, const char *name, char *err, size_t errlen) {
 
     uint8_t header[HEADER_SIZE] = {0};
     uint32_t recsize = (uint32_t)t->schema.recsize;
+    uint64_t fp = schema_fingerprint(&t->schema);
     if (st.st_size == 0) {
         memcpy(header, MAGIC, 4);
         memcpy(header + 4, &recsize, 4);
+        memcpy(header + 8, &fp, 8);
         if (pwrite_full(t->fd, header, HEADER_SIZE, 0) != 0) {
             snprintf(err, errlen, "cannot write %s: %s", path, strerror(errno));
             goto fail;
@@ -245,6 +262,16 @@ Table *table_open(const char *dir, const char *name, char *err, size_t errlen) {
                      "%s was written with record size %u but the schema says %u "
                      "(the schema changed after data was inserted)",
                      path, stored, recsize);
+            goto fail;
+        }
+        uint64_t stored_fp;
+        memcpy(&stored_fp, header + 8, 8);
+        /* shortcut: a zero fingerprint (older files) is trusted, checking only the record size. */
+        if (stored_fp != 0 && stored_fp != fp) {
+            snprintf(err, errlen,
+                     "%s was written with different columns than the schema lists "
+                     "(the schema changed after data was inserted)",
+                     path);
             goto fail;
         }
         /* A record cut short by a crash mid-write is ignored: the next insert
