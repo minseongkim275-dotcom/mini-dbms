@@ -27,7 +27,7 @@
 
 | 규칙 | 검사하는 곳 |
 |---|---|
-| 테이블 파일은 추가 전용이다. 파일 끝의 불완전한 레코드는 열 때 무시하고, 레코드 크기가 스키마와 다르면 열기를 거부한다 | `tests/test_table.c` |
+| 테이블 파일은 추가 전용이다. 파일 끝의 불완전한 레코드는 열 때 무시하고, 레코드 크기나 컬럼 구성(이름·순서·타입·길이)이 스키마와 다르면 열기를 거부한다 | `tests/test_table.c` |
 | `id`는 엔진이 부여한다. `INSERT`에서 `id`를 직접 지정하면 오류다 | `tests/test_db.c` |
 | B+ 트리를 바꾼 뒤에는 불변식(`bpt_validate`)이 성립한다 | `tests/test_bptree.c` |
 | 테이블마다 `pthread_rwlock` 하나. `SELECT`는 읽기 잠금, `INSERT`는 쓰기 잠금 | `tests/test_concurrency.c`, `make tsan` (게이트에는 없음) |

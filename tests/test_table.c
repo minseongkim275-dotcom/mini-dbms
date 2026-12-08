@@ -200,6 +200,20 @@ static void test_rejects_foreign_or_mismatched_file(void) {
     write_file(path, "id INT\nname VARCHAR(10)\n");
     CHECK(table_open(dir, "users", err, sizeof err) == NULL);
     CHECK_HAS(err, "schema changed");
+
+    /* Same record size, different layout: reading it would return garbage. */
+    write_file(path, "id INT\nage INT\nname VARCHAR(32)\nemail VARCHAR(64)\n");
+    CHECK(table_open(dir, "users", err, sizeof err) == NULL);
+    CHECK_HAS(err, "schema changed");
+    /* Renaming a column is a schema change too. */
+    write_file(path, "id INT\nname VARCHAR(32)\nyears INT\nemail VARCHAR(64)\n");
+    CHECK(table_open(dir, "users", err, sizeof err) == NULL);
+    CHECK_HAS(err, "schema changed");
+    /* The original schema still opens. */
+    write_file(path, USERS_SCHEMA);
+    t = table_open(dir, "users", err, sizeof err);
+    CHECK(t != NULL);
+    table_close(t);
     remove_data_dir(dir);
 }
 
